@@ -64,10 +64,11 @@ constexpr int kUiToolbarHeight = 84;
 
 constexpr wchar_t kNewTabUrl[] = L"http://dask.ui/newtab.html";
 
-// Phase 11: the DASK Search engine page (deployed on Cloudflare Pages).
-// Shown as the first tab on launch; web-content so its bridge access is
-// limited to the web channel (pwQuery/pwSubmit/usCode) like any site.
-constexpr wchar_t kSearchPageUrl[] = L"https://dask-browser.pages.dev/search/";
+// Phase 11.5: the standalone DASK Search metasearch page (its own
+// Cloudflare Pages project, separate from the website). Shown as the first
+// tab on launch; web-content so its bridge access is limited to the web
+// channel (pwQuery/pwSubmit/usCode) like any site.
+constexpr wchar_t kSearchPageUrl[] = L"https://dask-search.pages.dev/";
 
 struct QuickLink {
   std::wstring title;

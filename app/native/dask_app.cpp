@@ -12,6 +12,7 @@ namespace {
 
 std::string g_doh_resolver;  // set before CefInitialize (browser process)
 bool g_force_dark_ui = false;
+bool g_force_swiftshader = false;  // Phase 11.5: GPU self-heal
 
 }  // namespace
 
@@ -19,22 +20,48 @@ void SetDoHResolver(const std::string& resolver) { g_doh_resolver = resolver; }
 
 void SetForceDarkUI(bool enabled) { g_force_dark_ui = enabled; }
 
+void SetForceSwiftShaderAngle(bool enabled) { g_force_swiftshader = enabled; }
+
 void OnBeforeCommandLineProcessing(const CefString& process_type,
                                    CefRefPtr<CefCommandLine> command_line) {
   // Phase 7.5: DNS-over-HTTPS provider chosen in Settings. Applied as
   // Chromium network-service switches on the next launch (the network
   // service cannot re-read them while running). Empty value = system DNS.
   (void)process_type;
+
+  // Phase 11.5: WebGL / GPU. On machines whose GPU driver trips Chromium's
+  // blocklist (or crashes the GPU process — we saw exit 0x80000003), WebGL
+  // used to be reported as unsupported. Keep hardware acceleration even on
+  // blocklisted GPUs, and allow the SwiftShader software fallback so sites
+  // never see "no WebGL".
+  if (!command_line->HasSwitch("ignore-gpu-blocklist")) {
+    command_line->AppendSwitch("ignore-gpu-blocklist");
+  }
+  if (!command_line->HasSwitch("enable-unsafe-swiftshader")) {
+    command_line->AppendSwitch("enable-unsafe-swiftshader");
+  }
+
+  // Phase 11.5: snappier browsing — cache finished back/forward pages so
+  // going back or switching recently-visited tabs is instant.
+  if (!command_line->HasSwitch("enable-features")) {
+    std::string features = "BackForwardCache";
+    if (!g_doh_resolver.empty()) features += ",DnsOverHttps";
+    command_line->AppendSwitchWithValue("enable-features", features);
+  }
   if (!g_doh_resolver.empty() &&
       !command_line->HasSwitch("dns-over-https-resolvers")) {
     command_line->AppendSwitchWithValue(
         "dns-over-https-resolvers", g_doh_resolver);
-    command_line->AppendSwitchWithValue("enable-features", "DnsOverHttps");
   }
   // Phase 8: dark Chromium UI (context menus, dialogs) when the DASK theme
   // is dark. Chromium views follow the native theme.
   if (g_force_dark_ui && !command_line->HasSwitch("force-dark-mode")) {
     command_line->AppendSwitch("force-dark-mode");
+  }
+  // Phase 11.5: GPU self-heal (see SetForceSwiftShaderAngle) — run ANGLE on
+  // SwiftShader so WebGL/rendering keep working on a crashing driver.
+  if (g_force_swiftshader && !command_line->HasSwitch("use-angle")) {
+    command_line->AppendSwitchWithValue("use-angle", "swiftshader");
   }
 }
 

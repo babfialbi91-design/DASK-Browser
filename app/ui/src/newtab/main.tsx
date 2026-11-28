@@ -8,7 +8,7 @@ import {
   type AppState,
   type QuickLink,
 } from '../common/bridge'
-import { accentOf, applyAccent } from '../common/accent'
+import { ACCENT_CHOICES, accentOf, applyAccent } from '../common/accent'
 
 const DEFAULT_LINKS: QuickLink[] = [
   { title: 'ويكيبيديا', url: 'https://ar.wikipedia.org' },
@@ -101,21 +101,20 @@ const WALLPAPER_NAMES: Record<string, string> = {
   'foggy-valley': 'وادي الضباب',
 }
 const WALLPAPER_IDS = WALLPAPERS.map((f) => f.slice(0, -'.svg'.length))
+
+// Small greeting under the wordmark, by time of day (Arabic).
+const greetingOf = () => {
+  const h = new Date().getHours()
+  if (h >= 5 && h < 12) return 'صباح الخير'
+  if (h >= 12 && h < 17) return 'طاب يومك'
+  if (h >= 17 && h < 21) return 'مساء الخير'
+  return 'ليلة هادئة'
+}
 const wallpaperOf = (choice?: string) => {
   if (choice && WALLPAPER_IDS.includes(choice)) return `wallpapers/${choice}.svg`
   const day = Math.floor(Date.now() / 86400000)
   return `wallpapers/${WALLPAPERS[day % WALLPAPERS.length]}`
 }
-
-// Phase 9.5: first-run theme picker (accent colors).
-const ACCENT_CHOICES = [
-  { color: '#8b5cf6', name: 'بنفسجي' },
-  { color: '#3b82f6', name: 'أزرق' },
-  { color: '#10b981', name: 'أخضر' },
-  { color: '#ef4444', name: 'أحمر' },
-  { color: '#f59e0b', name: 'عنبري' },
-  { color: '#ec4899', name: 'وردي' },
-]
 
 function App() {
   // Phase 7: follow the app theme (dark default) on <html data-theme>.
@@ -259,6 +258,7 @@ function App() {
       )}
 
       <div className="wordmark">DASK</div>
+      <div className="nt-greeting">{greetingOf()}</div>
 
       <div className="search-wrap">
         <input

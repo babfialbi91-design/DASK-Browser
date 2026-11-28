@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../common/theme.css'
+import { ACCENT_CHOICES } from '../common/accent'
 import { applyAccent } from '../common/accent'
 import {
   getSettingRaw,
@@ -59,6 +60,7 @@ function App() {
       : 'general'
   })
   const [clearNote, setClearNote] = useState('')
+  const [filter, setFilter] = useState('')
   const [historyQuery, setHistoryQuery] = useState('')
   const [historyRows, setHistoryRows] = useState<HistoryItemUi[]>([])
   const [bookmarkQuery, setBookmarkQuery] = useState('')
@@ -124,6 +126,18 @@ function App() {
     void send(req).catch((err) => console.error(err))
   }
 
+  // Settings filter (Phase 11.5): as you type, rows in the active section
+  // that don't match are hidden — a quick way to find a specific option.
+  useEffect(() => {
+    const root = document.querySelector('.settings-root section')
+    if (!root) return
+    const q = filter.trim().toLowerCase()
+    for (const el of Array.from(root.children)) {
+      const text = (el.textContent || '').toLowerCase()
+      ;(el as HTMLElement).style.display = !q || text.includes(q) ? '' : 'none'
+    }
+  }, [section, filter, state])
+
   const runHistorySearch = (query: string) => {
     void sendTyped<{ items: HistoryItemUi[] }>({
       type: 'searchHistory',
@@ -155,12 +169,24 @@ function App() {
             className={'settings-tab' + (section === sec.id ? ' on' : '')}
             role="tab"
             aria-selected={section === sec.id}
-            onClick={() => setSection(sec.id)}
+            onClick={() => {
+              setSection(sec.id)
+              setFilter('')
+            }}
           >
             {sec.label}
           </button>
         ))}
       </div>
+
+      <input
+        className="settings-filter text-input"
+        type="search"
+        placeholder="ابحث في الإعدادات…"
+        aria-label="بحث في الإعدادات"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+      />
 
       {state.dbNote && <p className="note warn">{state.dbNote}</p>}
 
@@ -188,6 +214,24 @@ function App() {
             />
             <span>سمة فاتحة للواجهة (الافتراضي داكن).</span>
           </label>
+
+          <h3>لون الواجهة</h3>
+          <div className="accent-picker">
+            {ACCENT_CHOICES.map((c) => (
+              <button
+                key={c.color}
+                title={c.name}
+                aria-label={c.name}
+                className={'swatch' + (state.accent === c.color ? ' on' : '')}
+                style={{ background: c.color }}
+                onClick={() => {
+                  applyAccent({ ...state, accent: c.color } as AppState)
+                  go({ type: 'setSetting', key: 'accent', value: c.color })
+                }}
+              />
+            ))}
+          </div>
+          <div className="hint">يُطبّق فوراً على كل واجهات المتصفح.</div>
 
           <h3>الصفحة الرئيسية (زر المنزل)</h3>
           <div className="row-inline">

@@ -46,6 +46,11 @@
   color: var(--text);
   white-space: nowrap;
   position: relative;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+
+.menu-item:active:not(.disabled) {
+  transform: scale(0.98);
 }
 .menu-item:hover:not(.disabled),
 .menu-item.open {
@@ -134,6 +139,18 @@
   padding: 6px 10px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  animation: find-in 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes find-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .find-bar {
+    animation: none;
+  }
 }
 .find-bar input {
   flex: 0 0 220px;

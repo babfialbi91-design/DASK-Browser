@@ -660,13 +660,24 @@ int RunBrowserWindow(HINSTANCE h_instance, int n_cmd_show) {
     }
   }
   settings.multi_threaded_message_loop = true;  // CEF runs its own loop thread.
-  // Phase 6: diagnostic logging is OFF by default (no personal data is ever
-  // written). Enable only for troubleshooting with DASK_LOG=1: CEF's own
-  // log goes to <exe dir>\debug.log (rotated by CEF; inspect locally only).
+  // Phase 11.5: local diagnostic log (Warnings+Errors only, no personal
+  // data) under %LOCALAPPDATA%\DaskBrowser\cef.log — this also feeds the
+  // GPU self-heal below: if the previous launch saw the GPU process crash
+  // repeatedly, this launch renders on SwiftShader/ANGLE (WebGL keeps
+  // working; nothing is sent anywhere). DASK_LOG=1 additionally opens the
+  // CDP debug port 9222 when no other DASK instance owns it.
+  std::wstring cef_log_path;
+  {
+    wchar_t appdata[MAX_PATH] = {};
+    if (SUCCEEDED(::SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0,
+                                     appdata))) {
+      cef_log_path = std::wstring(appdata) + L"\\DaskBrowser\\cef.log";
+      CefString(&settings.log_file).FromWString(cef_log_path);
+      settings.log_severity = LOGSEVERITY_WARNING;
+    }
+  }
   wchar_t log_env[8] = {};
   if (::GetEnvironmentVariableW(L"DASK_LOG", log_env, 8) && log_env[0] == L'1') {
-    CefString(&settings.log_file).FromWString(exe_dir + L"\\debug.log");
-    settings.log_severity = LOGSEVERITY_WARNING;
     // Debug only. A second DASK instance must NOT fail CefInitialize when
     // the first one already owns the port: probe before enabling DevTools.
     WSADATA wsa = {};
@@ -684,8 +695,36 @@ int RunBrowserWindow(HINSTANCE h_instance, int n_cmd_show) {
       }
     }
     if (port_free) settings.remote_debugging_port = 9222;
-  } else {
-    settings.log_severity = LOGSEVERITY_DISABLE;
+  }
+  // GPU self-heal: count the previous run's GPU-process crashes (a healthy
+  // machine logs none; a driver that breakpoints the GPU process logs a
+  // burst of them). Three or more → force the SwiftShader/ANGLE path, where
+  // WebGL and rendering keep working and the process never crashes. The
+  // decision is sticky via a marker file (delete
+  // %LOCALAPPDATA%\DaskBrowser\gpu_software.flag to re-try hardware GPU).
+  if (!cef_log_path.empty()) {
+    const std::wstring gpu_marker = cef_log_path + L".gpu_sw.flag";
+    if (::GetFileAttributesW(gpu_marker.c_str()) != INVALID_FILE_ATTRIBUTES) {
+      SetForceSwiftShaderAngle(true);
+    } else {
+      std::ifstream prev_log(cef_log_path, std::ios::binary);
+      int gpu_exits = 0;
+      if (prev_log) {
+        std::string line;
+        while (std::getline(prev_log, line)) {
+          if (line.find("GPU process exited unexpectedly") !=
+              std::string::npos)
+            ++gpu_exits;
+          if (gpu_exits >= 3) break;
+        }
+      }
+      if (gpu_exits >= 3) {
+        SetForceSwiftShaderAngle(true);
+        HANDLE f = ::CreateFileW(gpu_marker.c_str(), GENERIC_WRITE, 0, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) ::CloseHandle(f);
+      }
+    }
   }
   // Phase 8: dark native UI (context menus, dialogs) unless the light
   // theme is chosen. Applied through DaskApp::OnBeforeCommandLineProcessing

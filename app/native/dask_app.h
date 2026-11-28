@@ -22,6 +22,12 @@ void SetDoHResolver(const std::string& resolver);
 // OnBeforeCommandLineProcessing (the documented place to modify switches).
 void SetForceDarkUI(bool enabled);
 
+// Phase 11.5: GPU self-heal. Set by the browser process before
+// CefInitialize when the previous launch logged repeated GPU-process
+// crashes; forces the SwiftShader/ANGLE path (software rendering with a
+// working WebGL) instead of a driver that breakpoints the GPU process.
+void SetForceSwiftShaderAngle(bool enabled);
+
 // Creates the shared CefApp instance used by every process type. When
 // |ui_dir| is provided, the "dask://" scheme handler factory serving the
 // React bundle is registered after context initialization (browser process
