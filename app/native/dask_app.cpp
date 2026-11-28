@@ -59,9 +59,12 @@ void OnBeforeCommandLineProcessing(const CefString& process_type,
     command_line->AppendSwitch("force-dark-mode");
   }
   // Phase 11.5: GPU self-heal (see SetForceSwiftShaderAngle) — run ANGLE on
-  // SwiftShader so WebGL/rendering keep working on a crashing driver.
+  // the D3D9 backend first (real GPU acceleration on machines where only
+  // the D3D11 driver is broken); Chromium degrades to SwiftShader inside
+  // the GPU process when even D3D9 is unavailable, which is stable and
+  // keeps WebGL working either way.
   if (g_force_swiftshader && !command_line->HasSwitch("use-angle")) {
-    command_line->AppendSwitchWithValue("use-angle", "swiftshader");
+    command_line->AppendSwitchWithValue("use-angle", "d3d9");
   }
 }
 
