@@ -370,6 +370,7 @@ class DaskQueryHandler : public CefMessageRouterBrowserSide::Handler {
         "copyPageLink", "exitApp", "setLightTheme", "toggleAppMenu",
         "closeAppMenu", "setDnsResolver", "setListEnabled", "viewSource",
         "resizeMenuPopup", "editCommand", "createShortcut", "installPageApp",
+        "omniboxDropdown",
         "dragWindow", "windowControl", "getSetting", "setSetting",
         "pwList", "pwDelete", "pwClearAll", "pwResolve", "checkUpdate",
         "usList", "usAdd", "usRemove", "usToggle"};
@@ -847,6 +848,15 @@ class DaskQueryHandler : public CefMessageRouterBrowserSide::Handler {
     } else if (type == "resizeMenuPopup") {
       mgr_->ResizeMenuPopup(dict->GetBool("wide"), dict->GetInt("top"),
                             dict->GetInt("height"));
+    } else if (type == "omniboxDropdown") {
+      // Phase 11.6: toolbar strip grows/shrinks over the page for the
+      // omnibox suggestion dropdown (height 0 = close). Clamped so a buggy
+      // page can never swallow the whole window.
+      int h = dict->GetInt("height");
+      if (h < 0) h = 0;
+      if (h > 360) h = 360;
+      ::PostMessageW(mgr_->main_hwnd_, WM_DASK_OMNIBOX,
+                     static_cast<WPARAM>(h), 0);
     } else if (type == "setQuickLinks") {
       CefRefPtr<CefListValue> list = dict->GetList("links");
       if (list && list->GetSize() <= 24) {
@@ -1182,6 +1192,18 @@ class TabClient : public CefClient,
   }
 
   // CefDisplayHandler
+  // Phase 11.6: video fullscreen (YouTube/HTML5 players) — when the page
+  // calls the Fullscreen API, hide the toolbar strip and let the page cover
+  // the whole window; restore when it exits. The toolbar window itself is
+  // resized to 0 so the content browser fills the frame.
+  void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser,
+                              bool fullscreen) override {
+    (void)browser;
+    PostToWin(mgr_->main_hwnd_, [mgr = mgr_, fullscreen]() {
+      mgr->SetWebFullscreen(fullscreen);
+    });
+  }
+
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override {
     (void)browser;
@@ -3021,6 +3043,13 @@ void TabManager::AdjustZoom(double step) {
   }
   tab->browser->GetHost()->SetZoomLevel(zoom_level_);
   PushUiEvent();
+}
+
+void TabManager::SetWebFullscreen(bool enabled) {
+  // Phase 11.6: the page (YouTube/HTML5 video) entered the Fullscreen API.
+  // Hand the whole window to the content browser: hide the toolbar strip
+  // until the page exits fullscreen. Runs on the UI thread via PostToWin.
+  ::PostMessageW(main_hwnd_, WM_DASK_WEBFS, enabled ? 1 : 0, 0);
 }
 
 void TabManager::ToggleFullscreen() {

@@ -184,10 +184,146 @@ function App() {
     void send(req).catch((err) => console.error(err))
   }, [])
 
+  // ---- Phase 11.6: omnibox suggestions (Chrome-style dropdown) ----
+  // Recents live in this page's localStorage (device-local only). Live
+  // suggestions come from the DASK Search suggest API. Rows render in the
+  // strip the native side grows below the toolbar while the box is focused.
+  const [sugRows, setSugRows] = useState<
+    { text: string; kind: 'recent' | 'trend' | 'sug' }[]
+  >([])
+  const [sugSel, setSugSel] = useState(-1)
+  const lastFetchedRef = useRef('')
+  const sugTimerRef = useRef<number | undefined>(undefined)
+
+  const loadRecents = (): string[] => {
+    try {
+      const raw = localStorage.getItem('dask.addressRecents')
+      const arr = raw ? (JSON.parse(raw) as string[]) : []
+      return Array.isArray(arr) ? arr.slice(0, 8) : []
+    } catch {
+      return []
+    }
+  }
+
+  const saveRecent = (text: string) => {
+    try {
+      const t = text.trim()
+      if (!t || t.length > 100) return
+      const next = [t, ...loadRecents().filter((r) => r !== t)].slice(0, 8)
+      localStorage.setItem('dask.addressRecents', JSON.stringify(next))
+    } catch { /* storage unavailable */ }
+  }
+
+  const buildSearchUrl = (q: string): string => {
+    const engine = state?.searchEngine
+    const query = encodeURIComponent(q)
+    if (!engine || engine.id === 'google')
+      return 'https://www.google.com/search?q=' + query
+    if (engine.id === 'bing') return 'https://www.bing.com/search?q=' + query
+    if (engine.id === 'duckduckgo') return 'https://duckduckgo.com/?q=' + query
+    if (engine.id === 'custom' && engine.custom)
+      return engine.custom.includes('%s')
+        ? engine.custom.replace('%s', query)
+        : engine.custom + query
+    return 'https://www.google.com/search?q=' + query
+  }
+
+  // A typed term with no scheme and no dot is treated as a web search.
+  const looksLikeSearch = (t: string): boolean =>
+    !!t && !/^[a-z][a-z0-9+.-]*:\/\//i.test(t) && !t.includes('.')
+
+  const closeSug = () => {
+    setSugRows([])
+    setSugSel(-1)
+    go({ type: 'omniboxDropdown', height: 0 })
+  }
+
+  // Recompute dropdown rows + tell the native side how tall to grow.
+  useEffect(() => {
+    if (!addressFocused) {
+      closeSug()
+      return
+    }
+    const q = address.trim()
+    const recents = loadRecents()
+    let rows: { text: string; kind: 'recent' | 'trend' | 'sug' }[] = []
+    if (!q) {
+      // Focus on the empty box: what people search for most + your recents.
+      rows = [
+        ...recents.slice(0, 5).map((t) => ({ text: t, kind: 'recent' as const })),
+      ]
+      setSugRows(rows)
+      void fetch('https://dask-search.pages.dev/api/suggest')
+        .then((r) => r.json())
+        .then((j: { trending?: string[] }) => {
+          if (!addressFocused) return
+          const trend = (j.trending || []).slice(0, 8)
+          setSugRows((prev) => {
+            const have = new Set(prev.map((r) => r.text))
+            return [
+              ...prev,
+              ...trend
+                .filter((t) => !have.has(t))
+                .map((t) => ({ text: t, kind: 'trend' as const })),
+            ]
+          })
+        })
+        .catch(() => {})
+    } else {
+      rows = recents
+        .filter((t) => t.toLowerCase().includes(q.toLowerCase()) && t !== q)
+        .slice(0, 3)
+        .map((t) => ({ text: t, kind: 'recent' as const }))
+      window.clearTimeout(sugTimerRef.current)
+      sugTimerRef.current = window.setTimeout(() => {
+        void fetch(
+          'https://dask-search.pages.dev/api/suggest?q=' +
+            encodeURIComponent(q),
+        )
+          .then((r) => r.json())
+          .then((j: { suggestions?: string[] }) => {
+            if (!addressFocused) return
+            const sugs = (j.suggestions || []).slice(0, 8)
+            setSugRows((prev) => {
+              const rec = prev.filter((r) => r.kind === 'recent')
+              const have = new Set([...rec.map((r) => r.text), q])
+              return [
+                ...rec,
+                ...sugs
+                  .filter((t) => !have.has(t))
+                  .map((t) => ({ text: t, kind: 'sug' as const })),
+              ]
+            })
+          })
+          .catch(() => setSugRows(rows))
+      }, 170)
+      setSugRows(rows)
+    }
+    lastFetchedRef.current = q
+    return () => window.clearTimeout(sugTimerRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addressFocused, address])
+
+  useEffect(() => {
+    if (!addressFocused) return
+    const h = sugRows.length > 0 ? Math.min(24 + sugRows.length * 38, 340) : 0
+    go({ type: 'omniboxDropdown', height: h })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugRows.length, addressFocused])
+
   const submitAddress = () => {
     const text = address.trim()
     if (!text) return
+    if (sugSel >= 0 && sugRows[sugSel]) {
+      go({ type: 'navigate', url: buildSearchUrl(sugRows[sugSel].text) })
+      saveRecent(sugRows[sugSel].text)
+      closeSug()
+      addressRef.current?.blur()
+      return
+    }
+    if (looksLikeSearch(text)) saveRecent(text)
     go({ type: 'navigate', url: text })
+    closeSug()
     addressRef.current?.blur()
   }
 
@@ -363,10 +499,55 @@ function App() {
             }}
             onBlur={() => setAddressFocused(false)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') submitAddress()
-              if (e.key === 'Escape') e.currentTarget.blur()
+              if (e.key === 'Enter') {
+                submitAddress()
+                return
+              }
+              if (e.key === 'Escape') {
+                closeSug()
+                e.currentTarget.blur()
+                return
+              }
+              if (e.key === 'ArrowDown' && sugRows.length > 0) {
+                e.preventDefault()
+                setSugSel((i) => (i + 1) % sugRows.length)
+              } else if (e.key === 'ArrowUp' && sugRows.length > 0) {
+                e.preventDefault()
+                setSugSel((i) => (i <= 0 ? sugRows.length - 1 : i - 1))
+              }
             }}
           />
+
+          {addressFocused && sugRows.length > 0 && (
+            <div className="omnibox-panel" role="listbox" aria-label="اقتراحات البحث">
+              {sugRows.map((row, i) => (
+                <button
+                  key={row.kind + i + row.text}
+                  className={'omni-row' + (i === sugSel ? ' sel' : '')}
+                  role="option"
+                  aria-selected={i === sugSel}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    go({ type: 'navigate', url: buildSearchUrl(row.text) })
+                    if (row.kind !== 'trend') saveRecent(row.text)
+                    closeSug()
+                    addressRef.current?.blur()
+                  }}
+                >
+                  <span className="omni-icon">
+                    {row.kind === 'recent' ? (
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
+                    ) : row.kind === 'trend' ? (
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
+                    )}
+                  </span>
+                  <span className="omni-text">{row.text}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {loading && <div className="loading-bar" aria-hidden="true" />}

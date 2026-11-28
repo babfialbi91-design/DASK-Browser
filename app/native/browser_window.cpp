@@ -46,6 +46,16 @@ constexpr int kInitialHeight = 800;
 // resizes/region repaints so hovering between flyout rows never flickers.
 int g_menu_wide = -1, g_menu_top = -1, g_menu_fly = -1;
 
+// Phase 11.6: extra height (px) of the omnibox suggestion dropdown. The
+// toolbar strip window grows DOWN over the page (it sits above the tab
+// hosts in Z-order while open), so the toolbar page can render a real
+// Chrome-style suggestion list — no clipping, no separate popup window.
+int g_omnibox_h = 0;
+
+// Phase 11.6: page Fullscreen API (YouTube/HTML5 video) — the content
+// browser takes over the entire window and the toolbar strip hides.
+bool g_web_fs = false;
+
 void ResetMenuWideCache() {
   g_menu_wide = -1;
   g_menu_top = -1;
@@ -103,8 +113,14 @@ void DoLayout() {
   const int height = rc.bottom - rc.top;
   // Phase 8: app windows (--app) are pure content — no toolbar strip.
   const bool app_mode = TabManager::launch_app();
-  const int content_y = app_mode ? 0 : kUiToolbarHeight;
+  // Web fullscreen hands the whole frame to the content browser; the
+  // omnibox dropdown is force-closed while it is active.
+  const bool strip_hidden = app_mode || g_web_fs;
+  const int content_y = strip_hidden ? 0 : kUiToolbarHeight;
   const int content_h = height - content_y;
+  // Phase 11.6: the toolbar strip temporarily grows over the page while the
+  // omnibox dropdown is open (content position never changes).
+  const int toolbar_h = strip_hidden ? 0 : kUiToolbarHeight + g_omnibox_h;
 
   std::vector<int64_t> order;
   int64_t active_id = 0;
@@ -114,11 +130,15 @@ void DoLayout() {
   for (const auto& [id, host] : g_hosts) {
     if (!host) continue;
     if (id == 0) {
-      // UI toolbar across the top - always visible.
+      // UI toolbar across the top - always visible (unless web fullscreen).
+      // While the omnibox dropdown is open it is raised above the tab hosts
+      // so it overlays the top of the page instead of pushing it.
       if (dwp)
-        dwp = ::DeferWindowPos(dwp, host, nullptr, 0, 0, width,
-                              kUiToolbarHeight,
-                              SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        dwp = ::DeferWindowPos(
+            dwp, host, nullptr, 0, 0, width,
+            toolbar_h > 0 ? toolbar_h : 1,
+            SWP_NOZORDER | SWP_NOACTIVATE |
+                (toolbar_h > 0 ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     } else {
       const bool visible = (id == active_id) && content_h > 0;
       if (dwp) {
@@ -135,7 +155,7 @@ void DoLayout() {
     if (!chrome)
       chrome = ::FindWindowExW(host, nullptr, L"Chrome_WidgetWin_0", nullptr);
     if (chrome) {
-      const int h = (id == 0) ? kUiToolbarHeight : content_h;
+      const int h = (id == 0) ? toolbar_h : content_h;
       if (h > 0) {
         ::SetWindowPos(chrome, nullptr, 0, 0, width, h,
                        SWP_NOZORDER | SWP_NOACTIVATE);
@@ -143,6 +163,16 @@ void DoLayout() {
     }
   }
   if (dwp) ::EndDeferWindowPos(dwp);
+  if (!strip_hidden && g_omnibox_h > 0) {
+    // Raise the toolbar host above the page hosts while the dropdown shows.
+    for (const auto& [id, host] : g_hosts) {
+      if (id == 0 && host) {
+        ::SetWindowPos(host, HWND_TOP, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        break;
+      }
+    }
+  }
 }
 
 // Focus a content tab natively after activation (also hides the others).
@@ -451,6 +481,29 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         return TRUE;
       }, 0);
       return 0;
+    case WM_DASK_OMNIBOX: {
+      // Phase 11.6: grow/shrink the toolbar strip over the page while the
+      // omnibox suggestion dropdown is open. wparam = extra height (0 = close).
+      const int h = static_cast<int>(wparam);
+      if (h == g_omnibox_h) return 0;
+      g_omnibox_h = h;
+      DoLayout();
+      return 0;
+    }
+    case WM_DASK_WEBFS: {
+      // Phase 11.6: page Fullscreen API (YouTube/HTML5 video) — mimic
+      // Chrome: the window itself goes borderless-fullscreen AND the
+      // toolbar strip hides so the video covers the whole screen.
+      const bool on = wparam != 0;
+      if (on != g_web_fs) {
+        g_web_fs = on;
+        g_omnibox_h = 0;
+        TabManager* tm = TabManager::Get();
+        if (on != tm->fullscreen()) tm->ToggleFullscreen();
+        else DoLayout();
+      }
+      return 0;
+    }
     case WM_DASK_MENU_WIDE: {
       // Phase 7.5: show the hover flyout beside the menu column. The window
       // expands to the right, and is clipped (SetWindowRgn) so ONLY the menu

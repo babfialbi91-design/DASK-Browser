@@ -451,16 +451,11 @@ mark.hit {
   transition: opacity 0.2s ease;
 }
 
-/* Wordmark: slow aurora shimmer across the gradient text. */
+/* Wordmark: entrance only (Phase 11.6 perf: infinite shimmer removed —
+   continuous repaints cost CPU on software-rendered machines). */
 .wordmark {
   background-size: 220% 100%;
-  animation: mark-in 0.5s cubic-bezier(0.2, 0.85, 0.3, 1.1),
-             mark-shimmer 9s ease-in-out infinite alternate 0.6s;
-}
-
-@keyframes mark-shimmer {
-  from { background-position: 0% 50%; }
-  to   { background-position: 100% 50%; }
+  animation: mark-in 0.5s cubic-bezier(0.2, 0.85, 0.3, 1.1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -671,18 +666,84 @@ mark.hit {
 .address-box.focused {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
-  animation: addr-glow 2.4s ease-in-out infinite;
 }
 
-/* Soft breathing glow while the address bar is focused. */
-@keyframes addr-glow {
-  0%, 100% { box-shadow: 0 0 0 3px var(--accent-soft); }
-  50%      { box-shadow: 0 0 0 5px var(--accent-soft); }
+/* Phase 11.6: omnibox suggestion dropdown (toolbar strip grows over the
+   page; this panel fills the extra area, anchored under the address box). */
+.omnibox-panel {
+  /* Anchored to the nav-bar (its positioned ancestor): starts right below
+     the 84px strip and fills the extra native-grown area. */
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  overflow-y: auto;
+  animation: sug-in 0.14s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes sug-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.omni-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-align: right;
+  color: var(--text);
+  font-size: 13.5px;
+  cursor: pointer;
+  animation: row-in 0.18s ease backwards;
+}
+
+.omni-row:nth-child(2) { animation-delay: 0.02s }
+.omni-row:nth-child(3) { animation-delay: 0.04s }
+.omni-row:nth-child(4) { animation-delay: 0.06s }
+.omni-row:nth-child(5) { animation-delay: 0.08s }
+.omni-row:nth-child(6) { animation-delay: 0.1s }
+.omni-row:nth-child(7) { animation-delay: 0.12s }
+.omni-row:nth-child(8) { animation-delay: 0.14s }
+.omni-row:nth-child(9) { animation-delay: 0.16s }
+.omni-row:nth-child(10) { animation-delay: 0.18s }
+
+.omni-row:hover,
+.omni-row.sel {
+  background: var(--hover);
+}
+
+.omni-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+}
+
+.omni-row.sel .omni-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.omni-text {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .address-box.focused {
-    animation: none;
+  .omnibox-panel,
+  .omni-row {
+    animation: none !important;
   }
 }
 
@@ -746,8 +807,8 @@ mark.hit {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  animation: ken-burns 60s ease-in-out infinite alternate;
-  will-change: transform;
+  /* Ken-Burns removed (Phase 11.6 perf): the infinite composited
+     transform burned CPU on software-rendered machines. Static layer. */
   pointer-events: none;
 }
 
@@ -755,11 +816,6 @@ mark.hit {
 .newtab-root > *:not(.nt-wallpaper):not(.nt-veil):not(.welcome-overlay) {
   position: relative;
   z-index: 2;
-}
-
-@keyframes ken-burns {
-  from { transform: scale(1) translateY(0); }
-  to   { transform: scale(1.05) translateY(8px); }
 }
 
 /* Dark veil over the wallpaper so the UI stays readable. */

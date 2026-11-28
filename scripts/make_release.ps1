@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root "build\bin"
 $stage = Join-Path $root "dist\stage"
-$version = "1.3.1"
+$version = "1.3.2"
 
 if (-not (Test-Path (Join-Path $bin "dask_browser.exe"))) {
     Write-Error "build\bin\dask_browser.exe missing - build Release first"

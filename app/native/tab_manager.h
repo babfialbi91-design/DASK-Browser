@@ -58,6 +58,8 @@ constexpr UINT WM_DASK_MENU_WIDE = WM_APP + 0x118; // Phase 7.5: flyout clip (wp
 constexpr UINT WM_DASK_DRAG = WM_APP + 0x119;      // Phase 9: start a caption drag (drag region in the tab strip)
 constexpr UINT WM_DASK_WINDOWCTL = WM_APP + 0x11A; // Phase 9: wparam 0=min 1=max/restore 2=close
 constexpr UINT WM_DASK_KICK = WM_APP + 0x11B;      // Phase 9.6: force re-render of CEF hosts after restore
+constexpr UINT WM_DASK_OMNIBOX = WM_APP + 0x11C;   // Phase 11.6: omnibox dropdown (wparam = extra height px, 0 = close)
+constexpr UINT WM_DASK_WEBFS = WM_APP + 0x11D;     // Phase 11.6: page Fullscreen API (wparam = enabled)
 
 // Height of the React toolbar region (tab strip + nav bar), CSS px.
 constexpr int kUiToolbarHeight = 84;
@@ -218,6 +220,7 @@ class TabManager {
   void NewBrowserWindow(bool private_window);  // second process (real window)
   void AdjustZoom(double step);  // +/- zoom on the active page; 0 = reset
   void ToggleFullscreen();       // native borderless fullscreen of the window
+  void SetWebFullscreen(bool enabled);  // Phase 11.6: page Fullscreen API (YouTube etc.)
   void FindInPage(const std::string& text, bool forward, bool find_next);
   void StopFind();
   void OnFindResult(int count, int active);  // CefFindHandler callback

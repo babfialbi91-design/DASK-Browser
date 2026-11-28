@@ -185,6 +185,7 @@ export type Request =
   | { type: 'createShortcut' }
   | { type: 'installPageApp' }
   | { type: 'resizeMenuPopup'; wide: boolean; top?: number; height?: number }
+  | { type: 'omniboxDropdown'; height: number }
   | { type: 'dragWindow' }
   | { type: 'windowControl'; action: 'min' | 'max' | 'close' }
   | {
